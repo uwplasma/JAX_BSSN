@@ -10,7 +10,7 @@
 #SBATCH -N 4
 #SBATCH --ntasks-per-node=4
 #SBATCH --gpus-per-node=4
-#SBATCH -t 12:00:00
+#SBATCH -t 10:00:00
 #SBATCH -J inspiral_gw
 #SBATCH -o %x-%j.out
 
