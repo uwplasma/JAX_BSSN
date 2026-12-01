@@ -10,7 +10,7 @@
 #SBATCH -N 4
 #SBATCH --ntasks-per-node=4
 #SBATCH --gpus-per-node=4
-#SBATCH -t 03:00:00
+#SBATCH -t 04:30:00
 #SBATCH -J inspiral_conv
 #SBATCH -o %x-%j.out
 
@@ -19,7 +19,7 @@ export XLA_PYTHON_CLIENT_MEM_FRACTION=0.95  # the 512^3 RK4 step needs ~56 GiB p
 # demo settings for this run: stop before the merger, same quasi-circular orbit as the GW run
 SETTINGS="import inspiral_merger as b; b.FINAL_TIME = 20.0; b.INFALL_MOMENTUM = 0.0"
 
-for n in 128 256 512; do  # must match GRID_SIZES in inspiral_merger_convergence.py
-    srun -N 1 -n 1 --ntasks-per-node=1 -c 128 --cpu-bind=none --gpus-per-task=1         python -c "$SETTINGS; b.prepare_initial_data($n, 'output/convergence/nx_$(printf %04d $n)')"
+for n in 128 256 512; do  # must match GRID_SIZES in inspiral_merger_convergence.py; reuses saved initial data
+    [ -d output/convergence/nx_$(printf %04d $n)/initial_data ] || srun -N 1 -n 1 --ntasks-per-node=1 -c 128 --cpu-bind=none --gpus-per-task=1         python -c "$SETTINGS; b.prepare_initial_data($n, 'output/convergence/nx_$(printf %04d $n)')"
 done
 srun --gpus-per-task=1 --gpu-bind=none     python -c "$SETTINGS; import runpy; runpy.run_path('inspiral_merger_convergence.py', run_name='__main__')"

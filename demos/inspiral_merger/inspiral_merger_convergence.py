@@ -4,8 +4,8 @@ Runs inspiral_merger.py at three grid sizes in a 2:1 ladder with the same physic
 final time (no snapshots). At the final time each run's conformal factor W and lapse are
 compared with the next finer run, block-averaged onto the coarser cells (the correct
 restriction for the cell-centred grid). The observed order is
-p = log2(||u_c - R u_m|| / ||u_m - R u_f||). The punctures are not smooth, so expect
-below the scheme's formal order near them.
+p = log2(||u_c - R u_m|| / ||u_m - R u_f||). The punctures are not smooth (W ~ r), so the
+norms skip cells where the coarse run has W < W_CUTOFF, which follows the moving punctures.
 
 Writes output/convergence/inspiral_merger_convergence.png (constraint histories and
 self-convergence errors) and prints the error table.
@@ -24,6 +24,7 @@ import inspiral_merger as binary
 
 
 GRID_SIZES = [128, 256, 512]           # grid points per dimension, each twice the previous (divisible by the tiles)
+W_CUTOFF = 0.5                         # cells with coarse W below this (puncture neighbourhoods) are excluded from the norms
 FIELDS = {"conformal_factor": r"$W$", "lapse": r"$\alpha$"}
 OUTPUT_DIR = Path("output") / "convergence"
 
@@ -54,7 +55,7 @@ if __name__ == "__main__":
     if not binary.ROOT:  # only process 0 reports on a multi-process run
         raise SystemExit
     dx = np.array([run["dx"] for run in runs[:-1]])
-    errors = {name: np.array([np.sqrt(np.mean((coarse[name] - restrict(fine[name]))**2))
+    errors = {name: np.array([np.sqrt(np.mean((coarse[name] - restrict(fine[name]))[coarse["conformal_factor"] > W_CUTOFF]**2))
                               for coarse, fine in zip(runs[:-1], runs[1:])]) for name in FIELDS}
     print("\nfield              " + "".join(f"  ||{a}-R{b}||" for a, b in zip(GRID_SIZES[:-1], GRID_SIZES[1:])) + "   order p")
     for name, error in errors.items():
@@ -70,7 +71,7 @@ if __name__ == "__main__":
     for name, label in FIELDS.items():
         ax2.loglog(dx, errors[name], "o-", label=f"{label} (p = {np.log2(errors[name][0] / errors[name][1]):.2f})")
     ax2.loglog(dx, errors["conformal_factor"][-1] * (dx / dx[-1])**4, "k:", label="4th order")
-    ax2.set(xlabel=r"$\Delta x$", ylabel=r"$||u_h - R\,u_{h/2}||_2$", title="Final-time self-convergence")
+    ax2.set(xlabel=r"$\Delta x$", ylabel=r"$||u_h - R\,u_{h/2}||_2$", title=f"Final-time self-convergence (W > {W_CUTOFF})")
     for ax in (ax1, ax2):
         ax.grid(True, which="both", alpha=0.3)
         ax.legend(fontsize=8)
