@@ -16,7 +16,7 @@ and nodes. On several nodes first run prepare_initial_data as one task (srun -n 
 --gpus-per-task=1); distributed JAX is initialised automatically for multi-task steps.
 
 Writes output/constraint_l2.txt (time, Hamiltonian L2, momentum L2) every step,
-output/initial_data/ (initial data and newton_residual.txt), output/gw_probe_samples.npz (strain h+, hx sampled every
+output/initial_data/ (initial data and newton_residual.txt), output/gw_probe_samples.npz (strain h+, hx and Weyl scalar psi4 sampled every
 PROBE_INTERVAL at points on the z and x axes, plotted by gw_strain_probe.py) and, every SNAPSHOT_INTERVAL steps, one NumPy file per BSSN
 field (used by make_inspiral_movies.py). run_inspiral_merger is
 also imported by inspiral_merger_convergence.py.
@@ -230,21 +230,52 @@ def run_inspiral_merger(num_points=NUM_POINTS, output_dir=OUTPUT_DIR, snapshot_i
               for p in points]
     sample_every = max(1, round(PROBE_INTERVAL / params.dt))
 
+    def weyl_psi4(gt, W, At, K, mbar):
+        """
+        Weyl scalar psi4 = (E_ij - i B_ij) mbar^i mbar^j at the centre of a 5^3 block (vacuum 3+1 form).
+
+        Args:
+            gt, At: conformal metric and traceless curvature blocks (3, 3, 5, 5, 5)
+            W, K: conformal factor and trace K blocks (5, 5, 5)
+            mbar: complex transverse null-tetrad leg (3,) for the probe direction
+
+        Returns:
+            Complex psi4 at the block centre
+        """
+        d = lambda f: jnp.stack(jnp.gradient(f, dx, axis=(-3, -2, -1)))  # leading index = derivative direction
+        g, Kij = gt / W**2, (At + gt * K / 3) / W**2
+        gu = jnp.moveaxis(jnp.linalg.inv(jnp.moveaxis(g, (0, 1), (-2, -1))), (-2, -1), (0, 1))
+        dg = d(g)  # dg[k, i, j] = d_k g_ij
+        Gam = jnp.einsum("lk...,kij...->lij...", gu, 0.5 * (jnp.einsum("ikj...->kij...", dg) + jnp.einsum("jki...->kij...", dg) - dg))
+        dGam, c = d(Gam), (Ellipsis, 2, 2, 2)
+        Ric = (jnp.einsum("kkij...->ij...", dGam) - jnp.einsum("jkik...->ij...", dGam)
+               + jnp.einsum("kkl...,lij...->ij...", Gam, Gam) - jnp.einsum("kjl...,lik...->ij...", Gam, Gam))[c]
+        g, gu, Gam, Kc = g[c], gu[c], Gam[c], Kij[c]
+        DK = d(Kij)[c] - jnp.einsum("mkl,mj->klj", Gam, Kc) - jnp.einsum("mkj,lm->klj", Gam, Kc)  # D_k K_lj
+        E = Ric - Kc @ gu @ Kc + jnp.einsum("ij,ij", gu, Kc) * Kc
+        levi = np.array([[[(j - i) * (k - i) * (k - j) / 2 for k in range(3)] for j in range(3)] for i in range(3)])  # epsilon_ijk
+        B = jnp.einsum("im,mkl,klj->ij", g, levi, DK) / jnp.sqrt(jnp.linalg.det(g))
+        return jnp.einsum("ij,i,j", E - 0.5j * (B + B.T), mbar, mbar)
+
     def strain(state):
         """
-        Leading-order TT strain from the physical metric gamma_ij = W^-2 gamma_tilde_ij at each probe.
+        Leading-order TT strain from gamma_ij = W^-2 gamma_tilde_ij and the Weyl scalar psi4 at each probe.
 
         Args:
             state: Tiled BSSNVariables
 
         Returns:
-            Array (probes, 2) of h+ and hx; z-axis: ((g_xx - g_yy)/2, g_xy), x-axis: ((g_yy - g_zz)/2, g_yz)
+            Array (probes, 4) of h+, hx, Re psi4, Im psi4; z-axis: ((g_xx - g_yy)/2, g_xy), x-axis: ((g_yy - g_zz)/2, g_yz)
         """
+        state = refresh_bssn_halos(state, params, layout)  # psi4 stencils reach 2 cells into the guards
         values = []
         for (axis, _), point in zip(probes, points):
+            block = lambda f: f[(Ellipsis,) + point[:3] + tuple(slice(i - 2, i + 3) for i in point[3:])]
             g_ij = state.conformal_metric[(slice(None), slice(None)) + point] / state.conformal_factor[point]**2
             a, b = (0, 1) if axis == "z" else (1, 2)  # the two directions transverse to the axis
-            values.append(jnp.stack([(g_ij[a, a] - g_ij[b, b]) / 2, g_ij[a, b]]))
+            mbar = jnp.zeros(3, complex).at[a].set(1 / np.sqrt(2)).at[b].set(-1j / np.sqrt(2))
+            psi4 = weyl_psi4(block(state.conformal_metric), block(state.conformal_factor), block(state.traceless_K), block(state.trace_K), mbar)
+            values.append(jnp.stack([(g_ij[a, a] - g_ij[b, b]) / 2, g_ij[a, b], psi4.real, psi4.imag]))
         return jnp.stack(values)
 
     sample = jax.jit(strain, out_shardings=NamedSharding(layout.mesh, P()))  # replicated on every process
