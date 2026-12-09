@@ -74,12 +74,38 @@ curvature equations.
 Gauge choices
 -------------
 
-``BSSNParameters.gauge`` selects the lapse source inside if logic:
+``BSSNParameters.gauge`` selects the advective lapse equation:
 
 * ``0``: harmonic slicing,
   :math:`\partial_t\alpha-\beta^i\partial_i\alpha=-\alpha^2K`.
 * ``1``: 1+log slicing,
   :math:`\partial_t\alpha-\beta^i\partial_i\alpha=-2\alpha K`.
+* ``2``: cosmological 1+log slicing,
+  :math:`\partial_t\alpha-\beta^i\partial_i\alpha=-2\alpha(K-\bar K)`.
+
+Select the cosmological gauge with ``BSSNParameters(gauge=2)``. Each RK stage uses
+its own proper-volume mean over the represented domain,
+
+.. math::
+
+   \bar K = \frac{\sum_i K_i \,\Delta V_i}{\sum_i \Delta V_i}, \qquad
+   \Delta V_i = \frac{\sqrt{\det\tilde\gamma_i}}{\max(W_i,W_{\rm floor})^3}
+                \,\Delta V_{\rm coord,i}.
+
+The existing floor on inverse powers of :math:`W` also regularizes this volume weight.
+The Cartesian lapse and RHS functions accept an optional keyword-only
+``mean_K`` for callers supplying this stage scalar. The default computes it
+on the supplied Cartesian domain. Tiled, FMR, and Cartoon drivers supply it
+before evaluating their local RHS.
+
+Tile halos are excluded. On a refinement hierarchy each cell contributes at
+its finest available resolution. Spherical and axisymmetric Cartoon drivers
+integrate over shells and annuli on the compact physical grid. A homogeneous
+:math:`K` gives zero bulk slicing source even as the geometry expands.
+
+Use periodic Cartesian boundaries for a homogeneous expanding-box test.
+Sommerfeld faces replace the bulk RHS and retain their flat asymptotic targets
+(:math:`K=0, W=1, \alpha=1`), including in Cartoon outer reconstruction.
 
 The shift uses a single-variable Gamma driver with advection and linear
 damping. ``zero_shift = 1`` suppresses the shift RHS at every RK stage;

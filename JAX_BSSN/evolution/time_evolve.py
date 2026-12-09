@@ -40,7 +40,7 @@ def evolve_shift_or_freeze(vars: BSSNVariables, params: BSSNParameters):
 
 @jit
 def compute_bssn_rhs(
-    vars: BSSNVariables, params: BSSNParameters
+    vars: BSSNVariables, params: BSSNParameters, *, mean_K=None
 ) -> BSSNVariables:
     """Assemble the bulk BSSN RHS and apply active Sommerfeld faces once."""
 
@@ -50,7 +50,7 @@ def compute_bssn_rhs(
         traceless_K=evolve_traceless_extrinsic_curvature(vars, params),
         trace_K=evolve_trace_extrinsic_curvature(vars, params),
         conformal_connection=evolve_conformal_connection(vars, params),
-        lapse=evolve_lapse(vars, params),
+        lapse=evolve_lapse(vars, params, mean_K=mean_K),
         shift=evolve_shift_or_freeze(vars, params),
     )
 
@@ -64,6 +64,7 @@ def compute_bssn_rhs_with_matter(
     energy_density,
     momentum_density,
     spatial_stress,
+    *, mean_K=None,
 ) -> BSSNVariables:
     """Assemble the BSSN RHS with physical Eulerian matter sources.
 
@@ -84,7 +85,7 @@ def compute_bssn_rhs_with_matter(
         conformal_connection=evolve_conformal_connection_with_matter(
             vars, params, momentum_density
         ),
-        lapse=evolve_lapse(vars, params),
+        lapse=evolve_lapse(vars, params, mean_K=mean_K),
         shift=evolve_shift_or_freeze(vars, params),
     )
 

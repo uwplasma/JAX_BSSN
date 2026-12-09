@@ -3,12 +3,15 @@
 import jax
 import jax.numpy as jnp
 
+from JAX_BSSN.bssn.geometry import W_FLOOR_VALUE
+from JAX_BSSN.bssn.tensor_algebra import determinant_3x3_metric
+from JAX_BSSN.evolution.coordinates import cartesian_volume_weights
 from JAX_BSSN.evolution.spatial_derivatives import (
     diff1_physical, diff1_upwind_physical, ko_dissipation,
 )
 from jax import jit
 
-from JAX_BSSN.bssn.variables import BSSNParameters, BSSNVariables
+from JAX_BSSN.bssn.variables import BSSNParameters, BSSNVariables, periodic_axes
 
 
 @jit
@@ -62,14 +65,40 @@ def compute_shift_advection(
     ]
     return sum(directional_terms)
 
+
+def curvature_volume_integrals(K, W, metric, coordinate_volume):
+    """Return the integrals of K and unity over proper spatial volume."""
+    W_floor = jnp.maximum(W, W_FLOOR_VALUE)
+    density = jnp.sqrt(determinant_3x3_metric(metric)) / W_floor**3
+    # Excluded guards and covered vertices can hold invalid geometry.
+    coordinate_volume = jnp.asarray(coordinate_volume, dtype=K.dtype)
+    included = coordinate_volume > 0
+    volume = jnp.where(included, coordinate_volume * density, 0.0)
+    return jnp.stack((jnp.sum(jnp.where(included, K * volume, 0.0)), jnp.sum(volume)))
+
+
+def cartesian_mean_curvature(vars, params):
+    """Proper-volume mean for a complete Cartesian domain on one array."""
+    shape = vars.trace_K.shape
+    owned = shape if params.owned_shape is None else params.owned_shape
+    indices = tuple(jnp.arange(n) - params.guard_cells for n in shape)
+    reduced = tuple(n == 1 for n in owned) if params.reduced_axes is None else params.reduced_axes
+    weights = cartesian_volume_weights(indices, (0, 0, 0), tuple(n - 1 for n in owned),
+                                       params.dx, periodic_axes(params), reduced)
+    integral_K, volume = curvature_volume_integrals(
+        vars.trace_K, vars.conformal_factor, vars.conformal_metric, weights)
+    return integral_K / volume
+
+
 @jit
-def evolve_lapse(vars: BSSNVariables, params: BSSNParameters) -> jnp.ndarray:
+def evolve_lapse(vars: BSSNVariables, params: BSSNParameters, *, mean_K=None) -> jnp.ndarray:
     """
     Evolve lapse function.
 
     Args:
         vars: Current BSSN variables
         params: Evolution parameters
+        mean_K: Optional domain-wide proper-volume mean for the current stage.
 
     Returns:
         Time derivative of lapse
@@ -81,18 +110,17 @@ def evolve_lapse(vars: BSSNVariables, params: BSSNParameters) -> jnp.ndarray:
         return -2.0 * vars.lapse * vars.trace_K
 
     def cosmological_slicing(_):
-        mean_K = jnp.mean(vars.trace_K)
-        return -2.0 * vars.lapse * (vars.trace_K - mean_K)
-        # subtract the mean of K to prevent runaway growth of the lapse in
-        # simulations with global expansion
+        reference_K = (cartesian_mean_curvature(vars, params) if mean_K is None
+                       else jnp.asarray(mean_K, dtype=vars.trace_K.dtype))
+        return -2.0 * vars.lapse * (vars.trace_K - reference_K)
 
     slicing_term = jax.lax.cond(
         params.gauge == 0,
         harmonic_slicing,
         lambda _: jax.lax.cond(
-            params.gauge == 1,
-            one_plus_log_slicing,
+            params.gauge == 2,
             cosmological_slicing,
+            one_plus_log_slicing,
             operand=None,
         ),
         operand=None,
