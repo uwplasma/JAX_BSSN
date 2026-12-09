@@ -80,10 +80,21 @@ def evolve_lapse(vars: BSSNVariables, params: BSSNParameters) -> jnp.ndarray:
     def one_plus_log_slicing(_):
         return -2.0 * vars.lapse * vars.trace_K
 
+    def cosmological_slicing(_):
+        mean_K = jnp.mean(vars.trace_K)
+        return -2.0 * vars.lapse * (vars.trace_K - mean_K)
+        # subtract the mean of K to prevent runaway growth of the lapse in
+        # simulations with global expansion
+
     slicing_term = jax.lax.cond(
         params.gauge == 0,
         harmonic_slicing,
-        one_plus_log_slicing,
+        lambda _: jax.lax.cond(
+            params.gauge == 1,
+            one_plus_log_slicing,
+            cosmological_slicing,
+            operand=None,
+        ),
         operand=None,
     )
     # choose the lapse source term without leaving JIT-compatible control flow
