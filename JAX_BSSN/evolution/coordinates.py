@@ -32,3 +32,21 @@ def cylindrical_volume_weights(shape, params, dtype, location=("C", "C", "C")):
     """Cylindrical coordinate-volume weights; common cell factors cancel in norms."""
     rho = axis_coordinates(shape[0], 0, params, dtype, location[0])
     return jnp.broadcast_to(jnp.abs(rho)[:, None], (shape[0], shape[-1]))
+
+
+def cartesian_volume_weights(indices, lo, hi, dx, periodic, reduced):
+    """Coordinate volume assigned to vertices of an inclusive Cartesian box.
+
+    Closed intervals share each cell equally between its endpoints. A periodic
+    interval includes the wraparound cell. Reduced directions have unit extent.
+    """
+    volume = 1.0
+    for d, nodes in enumerate(indices):
+        inside = (lo[d] <= nodes) & (nodes <= hi[d])
+        ends = (nodes == lo[d]).astype(int) + (nodes == hi[d]).astype(int)
+        length = dx * jnp.where(periodic[d], 1.0, 1.0 - 0.5 * ends)
+        weights = jnp.where(inside, jnp.where(reduced[d], 1.0, length), 0.0)
+        dims = [1, 1, 1]
+        dims[d] = nodes.size
+        volume = volume * weights.reshape(dims)
+    return volume

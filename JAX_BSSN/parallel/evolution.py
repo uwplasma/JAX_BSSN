@@ -6,6 +6,9 @@ import jax
 import jax.numpy as jnp
 from jax.sharding import PartitionSpec as P
 
+from JAX_BSSN.bssn.shift_and_lapse import curvature_volume_integrals
+from JAX_BSSN.bssn.variables import periodic_axes
+from JAX_BSSN.evolution.coordinates import cartesian_volume_weights
 from JAX_BSSN.bssn.constraints import compute_all_constraints, compute_all_constraints_with_matter
 from JAX_BSSN.evolution.time_evolve import (
     compute_bssn_rhs, compute_bssn_rhs_with_matter, enforce_algebraic_constraints,
@@ -108,10 +111,51 @@ def prepare_tiled_state(state, params, layout, *, ghost_fill=None):
                               ghost_fill=ghost_fill)
 
 
+def tiled_curvature_integrals(state, params, layout, *, is_root=True, children=()):
+    """Mesh-wide integrals of K and unity over this patch's uncovered cells."""
+    def local_integrals(K, W, metric):
+        K = K.reshape(layout.allocated_shape)
+        W = W.reshape(layout.allocated_shape)
+        metric = metric.reshape((3, 3) + layout.allocated_shape)
+        p = local_parameters(params, layout)
+        indices = tuple(jax.lax.axis_index(axis) * width + jnp.arange(n) - p.guard_cells
+                        for axis, width, n in zip(MESH_AXES, layout.tile_shape, K.shape))
+        periodic = periodic_axes(params) if is_root else (False,) * 3
+        upper = tuple(n - 1 for n in layout.active_shape)
+        weights = cartesian_volume_weights(indices, (0, 0, 0), upper, params.dx,
+                                           periodic, p.reduced_axes)
+        # Remove only the coarse cells replaced by children. Interface vertices
+        # retain the share of volume contributed by adjacent uncovered cells.
+        for child in children:
+            weights -= cartesian_volume_weights(indices, child.coarse_lo, child.coarse_hi,
+                                                params.dx, (False,) * 3, p.reduced_axes)
+        weights = jnp.where(owned_mask(K.shape, p), weights, 0.0)
+        return jax.lax.psum(curvature_volume_integrals(K, W, metric, weights), MESH_AXES)
+
+    fields = (state.trace_K, state.conformal_factor, state.conformal_metric)
+    return jax.shard_map(local_integrals, mesh=layout.mesh, in_specs=tuple(map(tile_spec, fields)),
+                         out_specs=P(), check_vma=False)(*fields)
+
+
+def tiled_mean_curvature(state, params, layout):
+    def mean(_):
+        integral_K, volume = tiled_curvature_integrals(state, params, layout)
+        return integral_K / volume
+
+    return jax.lax.cond(params.gauge == 2, mean, lambda _: jnp.zeros((), state.trace_K.dtype), None)
+
+
+def prepared_tiled_rhs(state, params, layout):
+    """Evaluate one vacuum stage with current halos and one global lapse gauge."""
+    mean_K = tiled_mean_curvature(state, params, layout)
+    return map_tiled(lambda local, p: compute_bssn_rhs(local, p, mean_K=mean_K),
+                     state, params, layout)
+
+
 def compute_tiled_bssn_rhs(state, params, layout, *, ghost_fill=None):
     """Refresh state halos and evaluate the unchanged vacuum equations locally."""
     state = refresh_bssn_halos(state, params, layout, ghost_fill=ghost_fill)
-    return map_tiled(compute_bssn_rhs, state, params, layout)
+    return prepared_tiled_rhs(state, params, layout)
 
 
 def compute_tiled_bssn_rhs_with_matter(state, params, layout, energy_density,
@@ -120,23 +164,24 @@ def compute_tiled_bssn_rhs_with_matter(state, params, layout, energy_density,
     state = refresh_bssn_halos(state, params, layout, ghost_fill=ghost_fill)
     sources = tuple(refresh_tiled_field(value, params, layout)
                     for value in (energy_density, momentum_density, spatial_stress))
-    return map_tiled(lambda local, p: compute_bssn_rhs_with_matter(local[0], p, *local[1:]),
+    mean_K = tiled_mean_curvature(state, params, layout)
+    return map_tiled(lambda local, p: compute_bssn_rhs_with_matter(local[0], p, *local[1:], mean_K=mean_K),
                      (state, *sources), params, layout, output_template=state)
 
 
 def tiled_rk4_step(state, params, layout, *, ghost_fill=None):
     """RK4 with algebraic projection and a complete halo refresh at each stage."""
     state = prepare_tiled_state(state, params, layout, ghost_fill=ghost_fill)
-    k1 = map_tiled(compute_bssn_rhs, state, params, layout)
+    k1 = prepared_tiled_rhs(state, params, layout)
     stage = jax.tree.map(lambda q, k: q + params.dt * k / 2, state, k1)
     stage = prepare_tiled_state(stage, params, layout, ghost_fill=ghost_fill)
-    k2 = map_tiled(compute_bssn_rhs, stage, params, layout)
+    k2 = prepared_tiled_rhs(stage, params, layout)
     stage = jax.tree.map(lambda q, k: q + params.dt * k / 2, state, k2)
     stage = prepare_tiled_state(stage, params, layout, ghost_fill=ghost_fill)
-    k3 = map_tiled(compute_bssn_rhs, stage, params, layout)
+    k3 = prepared_tiled_rhs(stage, params, layout)
     stage = jax.tree.map(lambda q, k: q + params.dt * k, state, k3)
     stage = prepare_tiled_state(stage, params, layout, ghost_fill=ghost_fill)
-    k4 = map_tiled(compute_bssn_rhs, stage, params, layout)
+    k4 = prepared_tiled_rhs(stage, params, layout)
     result = jax.tree.map(lambda q, a, b, c, d: q + params.dt / 6 * (a + 2*b + 2*c + d),
                           state, k1, k2, k3, k4)
     return prepare_tiled_state(result, params, layout, ghost_fill=ghost_fill)

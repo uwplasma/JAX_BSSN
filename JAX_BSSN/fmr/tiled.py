@@ -13,7 +13,7 @@ from JAX_BSSN.parallel import initialize_tiled_bssn, make_field_mesh
 from JAX_BSSN.parallel.layout import FACE_NAMES, MESH_AXES, TileLayout, tile_spec
 from JAX_BSSN.parallel.evolution import (
     constraint_norms_from_totals, constraint_statistics, local_parameters, map_tiled,
-    owned_mask, prepare_tiled_state, project_owned, refresh_bssn_halos,
+    owned_mask, prepare_tiled_state, project_owned, refresh_bssn_halos, tiled_curvature_integrals,
 )
 from .refinement import fine_active_shape, hierarchy_parents
 from .transfer import fill_tiled_fine_ghosts, prolongation_routes, restrict_tiled_to_coarse
@@ -166,10 +166,33 @@ def prepare_fmr_states(states, parameters, hierarchy, *, layouts, project=True):
     return tuple(prepared)
 
 
+def composite_curvature_integrals(states, parameters, hierarchy, layouts):
+    """Integrate the current stage over the finest cells covering the root."""
+    parents = hierarchy_parents(hierarchy)
+    reduced = parameters[0].reduced_axes
+    if reduced is None:
+        reduced = tuple(n == 1 for n in layouts[0].active_shape)
+    totals = []
+    for patch, (state, params, layout) in enumerate(zip(states, parameters, layouts)):
+        children = tuple(spec for child, spec in enumerate(hierarchy.patches, start=1)
+                         if parents[child] == patch)
+        # A child one vertex thick in a resolved root direction has zero volume.
+        totals.append(tiled_curvature_integrals(state, params._replace(reduced_axes=reduced),
+                                               layout, is_root=patch == 0, children=children))
+    return sum(totals)
+
+
 def _stage(states, parameters, hierarchy, layouts):
     """One matching set of stage states and RHS values; ``parameters`` normalized."""
     states = prepare_fmr_states(states, parameters, hierarchy, layouts=layouts)
-    rhs = tuple(map_tiled(compute_bssn_rhs, state, params, layout)
+
+    def mean(_):
+        integral_K, volume = composite_curvature_integrals(states, parameters, hierarchy, layouts)
+        return integral_K / volume
+
+    use_mean = jnp.any(jnp.asarray([p.gauge == 2 for p in parameters]))
+    mean_K = jax.lax.cond(use_mean, mean, lambda _: jnp.zeros((), states[0].trace_K.dtype), None)
+    rhs = tuple(map_tiled(lambda q, p: compute_bssn_rhs(q, p, mean_K=mean_K), state, params, layout)
                 for state, params, layout in zip(states, parameters, layouts))
     return states, rhs
 
