@@ -1,6 +1,7 @@
 """Evolve an equal-mass binary black hole inspiral and merger with full 3D BSSN.
 
-Two Bowen-York punctures start on the x-axis with tangential and small infall momenta.
+Two Bowen-York punctures start on the x-axis with tangential momenta (a quasi-circular orbit;
+INFALL_MOMENTUM adds a radial push).
 The Hamiltonian constraint is solved for the conformal factor (Newton iteration with
 conjugate-gradient linear solves), then the moving-puncture gauge (1+log slicing with a
 pre-collapsed lapse alpha = W, Gamma-driver shift) is evolved with RK4 on a uniform grid
@@ -15,12 +16,10 @@ and nodes. On several nodes first run prepare_initial_data as one task (srun -n 
 -c 128), then launch one process per GPU (srun --ntasks-per-node=4
 --gpus-per-task=1); distributed JAX is initialised automatically for multi-task steps.
 
-Writes output/constraint_l2.txt (time, Hamiltonian L2, momentum L2) every step,
-output/initial_data/ (initial data and newton_residual.txt), output/gw_probe_samples.npz (strain h+, hx and Weyl scalar psi4 sampled every
-PROBE_INTERVAL at points on the z and x axes, plotted by gw_strain_probe.py) and, every SNAPSHOT_INTERVAL steps, one NumPy file per BSSN
-field (used by make_inspiral_movies.py). run_inspiral_merger is
-also imported by inspiral_merger_convergence.py.
-"""
+The defaults are the gravitational-wave run (nersc_gw_run.sbatch): 512^3 on a +/-20 M box
+(dx = 0.078 M, fine enough to keep the merged hole resolved), probes at 12, 16 and 18 M, and
+t = 110 M, which needs about 10 h on 16 80 GB A100s. For a quick test lower NUM_POINTS and
+FINAL_TIME; coarser grids (dx >~ 0.12 M) become unstable at the merger."""
 
 import math
 from functools import partial
@@ -57,13 +56,13 @@ from JAX_BSSN.utilities.bowen_york_solver import (
 MASS = 0.5                   # bare mass of each puncture (total M = 1)
 SEPARATION = 6.0             # initial coordinate separation
 TANGENTIAL_MOMENTUM = 0.14   # momentum along y of each puncture (opposite signs)
-INFALL_MOMENTUM = 0.01       # momentum along x towards the other puncture
-HALF_WIDTH = 12.0            # domain is [-HALF_WIDTH, HALF_WIDTH]^3
-NUM_POINTS = 300             # grid points per dimension (each tile count must divide it)
+INFALL_MOMENTUM = 0.0        # momentum along x towards the other puncture
+HALF_WIDTH = 20.0            # domain is [-HALF_WIDTH, HALF_WIDTH]^3
+NUM_POINTS = 512             # grid points per dimension (each tile count must divide it)
 CFL = 0.15                   # dt / dx
-FINAL_TIME = 100.0           # evolution time
-SNAPSHOT_INTERVAL = 60       # steps between saved full snapshots (large: 27 fields per grid point)
-PROBE_FRACTIONS = [0.20, 0.30, 0.40]  # strain probe radii as fractions of the grid width (< 0.5)
+FINAL_TIME = 110.0           # evolution time
+SNAPSHOT_INTERVAL = 3000     # steps between saved full snapshots (large: 27 fields per grid point)
+PROBE_FRACTIONS = [0.30, 0.40, 0.45]  # strain probe radii as fractions of the grid width (< 0.5)
 PROBE_INTERVAL = 0.5         # time between in-run strain samples at the probes
 NEWTON_TOLERANCE = 1.0e-14   # initial-data Newton tolerance
 CG_TOLERANCE = 1.0e-14       # initial-data conjugate-gradient tolerance

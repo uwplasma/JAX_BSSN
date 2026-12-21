@@ -29,7 +29,7 @@ from scipy.integrate import cumulative_trapezoid
 from scipy.optimize import curve_fit
 
 
-INPUT_DIR = Path("output_gw")  # output directory of the GW run (holds gw_probe_samples.npz)
+INPUT_DIR = Path("output")  # output directory of the GW run (holds gw_probe_samples.npz)
 PROBES = ["z-axis r=153", "z-axis r=204"]  # z-axis probes at 12 and 16 M (the 18 M probe sees boundary noise)
 WINDOW = (-10.0, 30.0)         # fit window in M around the |psi4| peak (avoids junk radiation and late noise)
 FINAL_MASS, FINAL_SPIN = 0.952, 0.686  # remnant of an equal-mass non-spinning merger (total M = 1)
