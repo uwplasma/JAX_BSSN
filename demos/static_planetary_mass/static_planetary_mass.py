@@ -7,11 +7,7 @@ full BSSN system is evolved with the planet as a static dust source through
 compute_bssn_rhs_with_matter. With 1+log slicing the lapse relaxes until dK/dt ~ 0,
 which in the weak field is Poisson's equation, so 1/2(alpha^2 - 1) and -tr(delta gamma)/6
 both approach the Newtonian potential. They are compared, after removing the periodic
-zero mode, with the FFT solution of lap(Phi) = 4 pi (rho - <rho>).
-
-Writes output/static_planetary_mass.png. The functions are also imported by
-static_planetary_mass_convergence.py.
-"""
+zero mode, with the FFT solution of lap(Phi) = 4 pi (rho - <rho>)."""
 
 import math
 from pathlib import Path

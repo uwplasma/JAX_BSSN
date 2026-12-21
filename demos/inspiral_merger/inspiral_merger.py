@@ -16,7 +16,7 @@ and nodes. On several nodes first run prepare_initial_data as one task (srun -n 
 -c 128), then launch one process per GPU (srun --ntasks-per-node=4
 --gpus-per-task=1); distributed JAX is initialised automatically for multi-task steps.
 
-The defaults are the gravitational-wave run (nersc_gw_run.sbatch): 512^3 on a +/-20 M box
+The defaults are the gravitational-wave run: 512^3 on a +/-20 M box
 (dx = 0.078 M, fine enough to keep the merged hole resolved), probes at 12, 16 and 18 M, and
 t = 110 M, which needs about 10 h on 16 80 GB A100s. For a quick test lower NUM_POINTS and
 FINAL_TIME; coarser grids (dx >~ 0.12 M) become unstable at the merger."""
