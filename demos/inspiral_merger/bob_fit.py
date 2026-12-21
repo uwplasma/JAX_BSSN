@@ -121,7 +121,7 @@ if __name__ == "__main__":
     ax[2].axhline(OMEGA_QNM, color="r", ls=":", label=rf"predicted $\Omega_{{QNM}}$ = {OMEGA_QNM:.3f}")
     ax[0].set(title=r"$r\,\mathrm{Re}\,\psi_4$", xlabel=r"$t - r$ (M)")
     ax[1].set(title=r"$r\,|\psi_4|$", xlabel=r"$t - r$ (M)", ylim=(1e-3, None))
-    ax[2].set(title=r"$\Omega = -\frac{1}{2}\,d\arg\psi_4/dt$", xlabel=r"$t - r$ (M)", ylabel=r"$M\Omega$")
+    ax[2].set(title=r"$\Omega = -\frac{1}{2}\,\frac{d}{dt}\arg\psi_4$", xlabel=r"$t - r$ (M)", ylabel=r"$M\Omega$")
     for a in ax:
         a.grid(alpha=0.3)
         a.legend(fontsize=7)

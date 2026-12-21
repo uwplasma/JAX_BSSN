@@ -221,24 +221,18 @@ if __name__ == "__main__":
     print(f"RMS(lapse  - Poisson)    = {rms('lapse'):.4e}")
     print(f"RMS(metric - Poisson)    = {rms('metric'):.4e}")
 
-    r_iso = np.linspace(0.01 * RADIUS, shells[-1], 500)
-    phi_iso = np.where(r_iso < RADIUS, -mass / (2 * RADIUS) * (3 - (r_iso / RADIUS)**2), -mass / r_iso)
-    _, metric_raw = radial_profile(result["metric"] + result["metric_mean"], r)
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
-    ax1.plot(shells, phi_poisson, "k--", lw=2, label=r"Periodic Poisson $\Phi_{\mathrm{per}}$")
-    ax1.plot(shells, profiles["lapse"][1], lw=1.2, label=r"BSSN lapse $\frac{1}{2}(\alpha^2 - 1) - \langle\Phi\rangle$")
-    ax1.plot(shells, profiles["metric"][1], ":", lw=1.2, label=r"BSSN metric $-\frac{1}{6}\mathrm{tr}\,\delta\gamma - \langle\Phi\rangle$")
-    ax1.set_title("Periodic BSSN potentials vs periodic Poisson reference")
-    ax2.plot(shells, phi_poisson, "k--", lw=2, label=r"Periodic Poisson $\Phi_{\mathrm{per}}$")
-    ax2.plot(shells, metric_raw, ":", lw=1.2, label=r"Raw BSSN metric $\Phi_{\mathrm{metric}}$")
-    ax2.plot(shells, profiles["metric"][1], "o-", ms=3, lw=1, label=r"Zero-mean BSSN metric $\Phi_{\mathrm{metric}}$")
-    ax2.plot(r_iso, phi_iso, color="tab:green", lw=1, label=r"Isolated Newtonian $\Phi_{\mathrm{iso}}$")
-    ax2.set_title("Periodic zero-mode diagnostic")
-    for ax in (ax1, ax2):
-        ax.axvline(RADIUS, ls=":", color="grey", label=f"R = {RADIUS:.2e} m")
-        ax.set(xlabel="r [m]", ylabel=r"$\Phi$")
-        ax.grid(alpha=0.3)
-        ax.legend(fontsize=8)
+    plt.rcParams.update({  # dark background, light text, Computer Modern font
+        "figure.facecolor": "#1e1e1e", "axes.facecolor": "#1e1e1e", "savefig.facecolor": "#1e1e1e",
+        "text.color": "#ececec", "axes.labelcolor": "#ececec", "axes.edgecolor": "#ececec", "axes.titlecolor": "#ececec",
+        "xtick.color": "#ececec", "ytick.color": "#ececec", "legend.facecolor": "#1e1e1e", "legend.edgecolor": "#5a5a5a",
+        "font.family": "serif", "font.serif": ["cmr10"], "mathtext.fontset": "cm", "axes.formatter.use_mathtext": True,
+        "axes.unicode_minus": False, "font.size": 12})
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.plot(shells, phi_poisson, "--", color="#ffffff", lw=2, label=r"Poisson $\Phi$")
+    ax.plot(shells, profiles["lapse"][1], color="#5dade2", lw=1.5, label=r"BSSN lapse $\frac{1}{2}(\alpha^2 - 1) - \langle\Phi\rangle$")
+    ax.set(title="BSSN potential vs Poisson reference", xlabel=r"$r$ [m]", ylabel=r"$\Phi$")
+    ax.grid(color="#ffffff", alpha=0.12)
+    ax.legend(fontsize=10)
     fig.tight_layout()
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     fig.savefig(OUTPUT_DIR / "static_planetary_mass.png", dpi=300)
