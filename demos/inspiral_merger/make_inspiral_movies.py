@@ -22,7 +22,7 @@ from matplotlib.animation import FFMpegWriter
 
 INPUT_DIR = Path("output")         # snapshot directory written by inspiral_merger.py
 MOVIE_DIR = INPUT_DIR / "movies"
-HALF_WIDTH = 12.0                  # must match inspiral_merger.py
+HALF_WIDTH = 20.0                  # must match inspiral_merger.py
 FPS = 5
 DPI = 110
 MAX_FRAMES = None                  # render only the first N snapshots; None renders all

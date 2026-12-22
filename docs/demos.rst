@@ -54,7 +54,6 @@ fit that mesh, so a deep hierarchy on a small root may need a larger
 ``grid_size``.
 
 
-
 Spherical Cartoon puncture
 --------------------------
 
@@ -99,3 +98,49 @@ and Bowen–York curvature are evaluated analytically on the same plane.
 Initialization sets ``W=psi**-2``, unit conformal metric, BSSN traceless
 curvature ``psi**-6 * A_BY``, lapse ``W``, and zero trace curvature,
 connection functions, and shift.
+
+Static Planetary Mass
+--------------------------
+The static planetary mass demo recovers the Newtonian potential from a static
+dust source in spacetime. From chapter 8 of "Solving Einstein's Equations on the Computer,"
+the Newtonian potential is related to the lapse by :math:`\Phi = \frac{1}{2}(\alpha^2 - 1)`.
+The demo graphs the comparison between the BSSN's lapse and the FFT-solved periodic box
+Poisson potential and finds they match up to subtracting a zero mode from both. This demo
+uses 1+log slicing and zero shift.
+
+.. code-block:: bash
+
+   python demos/static_planetary_mass/static_planetary_mass.py
+
+The default parameters are set to Earth's physical parameters (if anyone wants to recover g),
+``BOX_WIDTH = 10.0 * RADIUS``, ``NUM_POINTS = 160``, ``CFL = 0.4``,
+``FINAL_TIME = 2.97e8`` (multiple box light crossing times), ``RADIAL_BINS = 60`` (used to profile
+radial potentials in our Cartesian grid).
+
+.. image:: images/static_planetary_mass.png
+   :width: 100%
+
+Inspiral Merger
+--------------------------
+The inspiral merger demo initializes two punctures on the x axis with equal and opposite
+tangential momenta. It solves the Hamiltonian constraint on a cell centered full 3D grid
+with analogous methods to the axisymmetric demo and then evolves with
+``JAX_BSSN.parallel.tiled_rk4_step``. Movie making scripts (2D using Matplotlib, 3D using
+Paraview) and a script comparing to the analytic Backwards One-Body (BOB) model is included.
+The analytic comparison shows a matched waveform for the Weyl scalar and a ringdown frequency and decay time
+within 10-15% of theory. For more, see "Analytical Black-Hole Binary Merger Waveforms" by
+Sean T. McWilliams.
+
+.. code-block:: bash
+
+   python demos/inspiral_merger/inspiral_merger.py
+   python demos/inspiral_merger/make_inspiral_movies.py
+   pvpython demos/inspiral_merger/make_inspiral_movie_3d.py
+   python demos/inspiral_merger/bob_fit.py
+
+.. raw:: html
+
+   <video controls loop muted playsinline width="100%" src="_static/inspiral_merger_lapse.mp4"></video>
+
+.. image:: images/inspiral_merger_bob_fit.png
+   :width: 100%

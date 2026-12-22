@@ -12,9 +12,6 @@ retarded time t - r. The amplitude fit gives t_p, A_p and tau; the frequency fit
 and Omega_QNM. Both are compared with the quasinormal mode of the remnant expected for an
 equal-mass non-spinning merger (M_f ~ 0.952 M, a_f ~ 0.686, Berti, Cardoso & Will 2006):
 tau ~ 11.6 M and Omega_QNM = omega_220 / 2 ~ 0.28 / M.
-
-Reads <INPUT_DIR>/gw_probe_samples.npz and writes <INPUT_DIR>/bob_fit.png.
-Run from demos/inspiral_merger with: python bob_fit.py
 """
 
 from pathlib import Path
