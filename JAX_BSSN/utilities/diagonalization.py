@@ -46,8 +46,8 @@ def diagonalize(alpha, beta, gamma, theta, M, a=0.0, Q=0.0, dR_dr=None):
     minus_det_gamma = (
         gamma_r_phi**2 * gamma_theta_theta
         - 2 * gamma_r_theta * gamma_r_phi * gamma_theta_phi
-        + gamma_rr * gamma_theta_phi**2
         + gamma_r_theta**2 * gamma_phi_phi
+        + gamma_rr * gamma_theta_phi**2
         - gamma_rr * gamma_theta_theta * gamma_phi_phi
     )
     theta_denominator = (
