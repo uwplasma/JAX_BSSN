@@ -208,15 +208,24 @@ def fmr_rk4_step(states, parameters, hierarchy, *, layouts):
     validate_hierarchy(states, parameters, hierarchy, layouts)
     parameters = evolution_parameters(parameters, hierarchy)
     dt = parameters[0].dt
-    s0, k1 = _stage(states, parameters, hierarchy, layouts)
-    stage = jax.tree.map(lambda q, k: q + dt * k / 2, s0, k1)
-    _, k2 = _stage(stage, parameters, hierarchy, layouts)
-    stage = jax.tree.map(lambda q, k: q + dt * k / 2, s0, k2)
-    _, k3 = _stage(stage, parameters, hierarchy, layouts)
-    stage = jax.tree.map(lambda q, k: q + dt * k, s0, k3)
-    _, k4 = _stage(stage, parameters, hierarchy, layouts)
-    result = jax.tree.map(lambda q, a, b, c, d: q + dt * (a + 2*b + 2*c + d) / 6,
-                          s0, k1, k2, k3, k4)
+    zeros = jax.tree.map(jnp.zeros_like, states)
+    stage_schedule = (
+        jnp.array([True, False, False, False]),
+        jnp.array([0.5, 0.5, 1.0, 0.0]),
+        jnp.array([1.0, 2.0, 2.0, 1.0]),
+    )
+
+    def _rk4_stage(carry, step):
+        current, base, accum = carry
+        is_first, scale, weight = step
+        prepared, rate = _stage(current, parameters, hierarchy, layouts)
+        base = jax.tree.map(lambda p, old: jnp.where(is_first, p, old), prepared, base)
+        accum = jax.tree.map(lambda a, k: a + weight * k, accum, rate)
+        next_stage = jax.tree.map(lambda q, k: q + (dt * scale) * k, base, rate)
+        return (next_stage, base, accum), None
+
+    (_, s0, accum), _ = jax.lax.scan(_rk4_stage, (states, zeros, zeros), stage_schedule)
+    result = jax.tree.map(lambda q, a: q + dt * a / 6, s0, accum)
     result = [project_owned(state, params, layout)
               for state, params, layout in zip(result, parameters, layouts)]
 

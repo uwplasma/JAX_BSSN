@@ -1,5 +1,6 @@
 """Independent numerical checks for patch transfers and synchronized tiled RK4."""
 
+import gc
 import itertools
 import math
 import unittest
@@ -86,6 +87,10 @@ def reference_stages(states, parameters, specs, use_mad=True, stage_count=4):
 
 
 class TestTiledFMR(unittest.TestCase):
+    def tearDown(self):
+        jax.clear_caches()
+        gc.collect()
+
     def assert_field_close(self, actual, expected, atol=3e-11, rtol=2e-11):
         difference = float(jnp.max(jnp.abs(actual-expected)))
         self.assertTrue(bool(jnp.allclose(actual, expected, atol=atol, rtol=rtol)),
@@ -129,6 +134,9 @@ class TestTiledFMR(unittest.TestCase):
             if number < 3:
                 scale = params.dt * (0.5 if number < 2 else 1.0)
                 stage = jax.tree.map(lambda value, rate: value + scale*rate, base, rhs)
+        del expected_stages, evaluate_stage, stage, base, prepared, rhs
+        jax.clear_caches()
+        gc.collect()
         result = jax.jit(lambda value: fmr_rk4_step(
             value, parameters, hierarchy, layouts=layouts))(states)
         expected = reference.fmr_rk4_step(initial, serial_params,
