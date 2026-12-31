@@ -101,6 +101,20 @@ class TestTiledFMR(unittest.TestCase):
             with self.subTest(field=name):
                 self.assert_field_close(value, truth, **tolerances)
 
+    def test_rk4_keeps_float32_fields_with_x64_enabled(self):
+        from JAX_BSSN.fmr.tiled import fmr_rk4_step, patch_layout
+
+        layout = patch_layout((8, 8, 8), make_field_mesh((1, 1, 1)))
+        shape = layout.counts + layout.allocated_shape
+        scalar = jax.ShapeDtypeStruct(shape, jnp.float32)
+        vector = jax.ShapeDtypeStruct((3,) + shape, jnp.float32)
+        tensor = jax.ShapeDtypeStruct((3, 3) + shape, jnp.float32)
+        state = BSSNVariables(tensor, scalar, tensor, scalar, vector, scalar, vector)
+        result = jax.eval_shape(lambda s: fmr_rk4_step(
+            (s,), (BSSNParameters(),), FMRHierarchySpec(()), layouts=(layout,)), state)
+        for field in result[0]:
+            self.assertEqual(field.dtype, jnp.float32)
+
     def check_rk_stages_against_serial(self, topology):
         from JAX_BSSN.fmr import initialize_tiled_fmr, fmr_stage, fmr_rk4_step
 

@@ -209,10 +209,12 @@ def fmr_rk4_step(states, parameters, hierarchy, *, layouts):
     parameters = evolution_parameters(parameters, hierarchy)
     dt = parameters[0].dt
     zeros = jax.tree.map(jnp.zeros_like, states)
+    # Strongly typed float64 coefficients would promote float32 scan carries.
+    dtype = states[0].trace_K.dtype
     stage_schedule = (
         jnp.array([True, False, False, False]),
-        jnp.array([0.5, 0.5, 1.0, 0.0]),
-        jnp.array([1.0, 2.0, 2.0, 1.0]),
+        jnp.array([0.5, 0.5, 1.0, 0.0], dtype=dtype),
+        jnp.array([1.0, 2.0, 2.0, 1.0], dtype=dtype),
     )
 
     def _rk4_stage(carry, step):
