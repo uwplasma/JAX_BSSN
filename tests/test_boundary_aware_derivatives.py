@@ -287,8 +287,10 @@ class TestBoundaryAwareDerivatives(unittest.TestCase):
         )
 
     def test_sixth_derivative_boundary_closure_is_second_order(self):
+        # Stay above the float64 6th-derivative roundoff floor (h ~ eps^(1/8) ~ 0.017);
+        # at dx = 1/64 input rounding alone is ~40% of the O(dx^2) truncation error.
         errors = []
-        for n in (17, 33, 65):
+        for n in (11, 21, 41):
             dx = 1.0 / (n - 1)
             x = dx * jnp.arange(n, dtype=jnp.float64)
             field = jnp.exp(x)

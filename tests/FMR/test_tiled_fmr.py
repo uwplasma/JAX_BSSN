@@ -1,5 +1,6 @@
 """Independent numerical checks for patch transfers and synchronized tiled RK4."""
 
+import gc
 import itertools
 import math
 import unittest
@@ -86,6 +87,10 @@ def reference_stages(states, parameters, specs, use_mad=True, stage_count=4):
 
 
 class TestTiledFMR(unittest.TestCase):
+    def tearDown(self):
+        jax.clear_caches()
+        gc.collect()
+
     def assert_field_close(self, actual, expected, atol=3e-11, rtol=2e-11):
         difference = float(jnp.max(jnp.abs(actual-expected)))
         self.assertTrue(bool(jnp.allclose(actual, expected, atol=atol, rtol=rtol)),
@@ -95,6 +100,20 @@ class TestTiledFMR(unittest.TestCase):
         for name, value, truth in zip(BSSNVariables._fields, actual, expected):
             with self.subTest(field=name):
                 self.assert_field_close(value, truth, **tolerances)
+
+    def test_rk4_keeps_float32_fields_with_x64_enabled(self):
+        from JAX_BSSN.fmr.tiled import fmr_rk4_step, patch_layout
+
+        layout = patch_layout((8, 8, 8), make_field_mesh((1, 1, 1)))
+        shape = layout.counts + layout.allocated_shape
+        scalar = jax.ShapeDtypeStruct(shape, jnp.float32)
+        vector = jax.ShapeDtypeStruct((3,) + shape, jnp.float32)
+        tensor = jax.ShapeDtypeStruct((3, 3) + shape, jnp.float32)
+        state = BSSNVariables(tensor, scalar, tensor, scalar, vector, scalar, vector)
+        result = jax.eval_shape(lambda s: fmr_rk4_step(
+            (s,), (BSSNParameters(),), FMRHierarchySpec(()), layouts=(layout,)), state)
+        for field in result[0]:
+            self.assertEqual(field.dtype, jnp.float32)
 
     def check_rk_stages_against_serial(self, topology):
         from JAX_BSSN.fmr import initialize_tiled_fmr, fmr_stage, fmr_rk4_step
@@ -129,6 +148,9 @@ class TestTiledFMR(unittest.TestCase):
             if number < 3:
                 scale = params.dt * (0.5 if number < 2 else 1.0)
                 stage = jax.tree.map(lambda value, rate: value + scale*rate, base, rhs)
+        del expected_stages, evaluate_stage, stage, base, prepared, rhs
+        jax.clear_caches()
+        gc.collect()
         result = jax.jit(lambda value: fmr_rk4_step(
             value, parameters, hierarchy, layouts=layouts))(states)
         expected = reference.fmr_rk4_step(initial, serial_params,
