@@ -13,7 +13,7 @@ from JAX_BSSN.parallel import initialize_tiled_bssn, make_field_mesh
 from JAX_BSSN.parallel.layout import FACE_NAMES, MESH_AXES, TileLayout, tile_spec
 from JAX_BSSN.parallel.evolution import (
     constraint_norms_from_totals, constraint_statistics, local_parameters, map_tiled,
-    owned_mask, prepare_tiled_state, project_owned, refresh_bssn_halos,
+    owned_mask, prepare_tiled_state, project_owned, refresh_bssn_halos, tiled_curvature_integrals,
 )
 from .refinement import fine_active_shape, hierarchy_parents
 from .transfer import fill_tiled_fine_ghosts, prolongation_routes, restrict_tiled_to_coarse
@@ -166,10 +166,33 @@ def prepare_fmr_states(states, parameters, hierarchy, *, layouts, project=True):
     return tuple(prepared)
 
 
+def composite_curvature_integrals(states, parameters, hierarchy, layouts):
+    """Integrate the current stage over the finest cells covering the root."""
+    parents = hierarchy_parents(hierarchy)
+    reduced = parameters[0].reduced_axes
+    if reduced is None:
+        reduced = tuple(n == 1 for n in layouts[0].active_shape)
+    totals = []
+    for patch, (state, params, layout) in enumerate(zip(states, parameters, layouts)):
+        children = tuple(spec for child, spec in enumerate(hierarchy.patches, start=1)
+                         if parents[child] == patch)
+        # A child one vertex thick in a resolved root direction has zero volume.
+        totals.append(tiled_curvature_integrals(state, params._replace(reduced_axes=reduced),
+                                               layout, is_root=patch == 0, children=children))
+    return sum(totals)
+
+
 def _stage(states, parameters, hierarchy, layouts):
     """One matching set of stage states and RHS values; ``parameters`` normalized."""
     states = prepare_fmr_states(states, parameters, hierarchy, layouts=layouts)
-    rhs = tuple(map_tiled(compute_bssn_rhs, state, params, layout)
+
+    def mean(_):
+        integral_K, volume = composite_curvature_integrals(states, parameters, hierarchy, layouts)
+        return integral_K / volume
+
+    use_mean = jnp.any(jnp.asarray([p.gauge == 2 for p in parameters]))
+    mean_K = jax.lax.cond(use_mean, mean, lambda _: jnp.zeros((), states[0].trace_K.dtype), None)
+    rhs = tuple(map_tiled(lambda q, p: compute_bssn_rhs(q, p, mean_K=mean_K), state, params, layout)
                 for state, params, layout in zip(states, parameters, layouts))
     return states, rhs
 
@@ -185,15 +208,26 @@ def fmr_rk4_step(states, parameters, hierarchy, *, layouts):
     validate_hierarchy(states, parameters, hierarchy, layouts)
     parameters = evolution_parameters(parameters, hierarchy)
     dt = parameters[0].dt
-    s0, k1 = _stage(states, parameters, hierarchy, layouts)
-    stage = jax.tree.map(lambda q, k: q + dt * k / 2, s0, k1)
-    _, k2 = _stage(stage, parameters, hierarchy, layouts)
-    stage = jax.tree.map(lambda q, k: q + dt * k / 2, s0, k2)
-    _, k3 = _stage(stage, parameters, hierarchy, layouts)
-    stage = jax.tree.map(lambda q, k: q + dt * k, s0, k3)
-    _, k4 = _stage(stage, parameters, hierarchy, layouts)
-    result = jax.tree.map(lambda q, a, b, c, d: q + dt * (a + 2*b + 2*c + d) / 6,
-                          s0, k1, k2, k3, k4)
+    zeros = jax.tree.map(jnp.zeros_like, states)
+    # Strongly typed float64 coefficients would promote float32 scan carries.
+    dtype = states[0].trace_K.dtype
+    stage_schedule = (
+        jnp.array([True, False, False, False]),
+        jnp.array([0.5, 0.5, 1.0, 0.0], dtype=dtype),
+        jnp.array([1.0, 2.0, 2.0, 1.0], dtype=dtype),
+    )
+
+    def _rk4_stage(carry, step):
+        current, base, accum = carry
+        is_first, scale, weight = step
+        prepared, rate = _stage(current, parameters, hierarchy, layouts)
+        base = jax.tree.map(lambda p, old: jnp.where(is_first, p, old), prepared, base)
+        accum = jax.tree.map(lambda a, k: a + weight * k, accum, rate)
+        next_stage = jax.tree.map(lambda q, k: q + (dt * scale) * k, base, rate)
+        return (next_stage, base, accum), None
+
+    (_, s0, accum), _ = jax.lax.scan(_rk4_stage, (states, zeros, zeros), stage_schedule)
+    result = jax.tree.map(lambda q, a: q + dt * a / 6, s0, accum)
     result = [project_owned(state, params, layout)
               for state, params, layout in zip(result, parameters, layouts)]
 

@@ -1,9 +1,13 @@
 """Stage-wise spherical Cartoon evolution."""
 
+import jax
+import jax.numpy as jnp
 from jax import jit
 
+from JAX_BSSN.bssn.shift_and_lapse import curvature_volume_integrals
 from JAX_BSSN.bssn.variables import BSSNParameters, BSSNVariables
 from JAX_BSSN.cartoon.spherical_symmetry.reconstruction import (
+    CARTOON_GHOST_CELLS,
     enforce_spherical_symmetry,
     project_cartoon_rhs,
     reconstruct_cartoon_support,
@@ -20,8 +24,20 @@ def compute_cartoon_rhs(
 ) -> BSSNVariables:
     """Evaluate the Cartesian BSSN RHS and project it onto compact storage."""
 
+    def mean(_):
+        K = vars.trace_K[CARTOON_GHOST_CELLS:]
+        W = vars.conformal_factor[CARTOON_GHOST_CELLS:]
+        # The radial and yy tangential profiles define the metric used by reconstruction.
+        metric = enforce_spherical_symmetry(vars).conformal_metric[:, :, CARTOON_GHOST_CELLS:]
+        # Positive-radius samples are shell centres. The common 4 pi / 3 cancels.
+        edge = jnp.arange(K.shape[0] + 1, dtype=K.dtype) * params.dx
+        weights = jnp.diff(edge**3)[:, None, None]
+        integral_K, volume = curvature_volume_integrals(K, W, metric, weights)
+        return integral_K / volume
+
+    mean_K = jax.lax.cond(params.gauge == 2, mean, lambda _: jnp.zeros((), vars.trace_K.dtype), None)
     support_vars = reconstruct_cartoon_support(vars, params)
-    support_rhs = compute_bssn_rhs(support_vars, params)
+    support_rhs = compute_bssn_rhs(support_vars, params, mean_K=mean_K)
     return project_cartoon_rhs(support_rhs)
 
 

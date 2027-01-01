@@ -112,7 +112,7 @@ def evolve_conformal_connection(vars: BSSNVariables,
     seventh_term = -jnp.einsum('m...,im...->i...', vars.conformal_connection, d_shift)
     # -Gamma^m partial_m beta^i
 
-    d2_shift = jnp.zeros((3, 3, 3) + shift.shape[1:])
+    d2_shift = jnp.zeros((3, 3, 3) + shift.shape[1:], dtype=shift.dtype)
     for i in range(3):
         for m in range(3):
             for n in range(3):

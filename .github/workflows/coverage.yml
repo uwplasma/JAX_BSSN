@@ -2,6 +2,7 @@ name: Test coverage
 
 on:
   push:
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   coverage:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       JAX_PLATFORMS: cpu
       JAX_ENABLE_X64: "true"

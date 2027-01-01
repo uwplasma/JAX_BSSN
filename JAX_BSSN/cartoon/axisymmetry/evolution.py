@@ -1,10 +1,13 @@
 """Stage-wise z-axis axisymmetric Cartoon evolution."""
 
+import jax
 import jax.numpy as jnp
 from jax import jit
 
+from JAX_BSSN.bssn.shift_and_lapse import curvature_volume_integrals
 from JAX_BSSN.bssn.variables import BSSNParameters, BSSNVariables
 from JAX_BSSN.cartoon.axisymmetry.reconstruction import (
+    AXISYMMETRIC_GHOST_CELLS,
     fill_axisymmetric_ghosts,
     project_axisymmetric_rhs,
     reconstruct_axisymmetric_support,
@@ -21,8 +24,23 @@ def compute_axisymmetric_rhs(
 ) -> BSSNVariables:
     """Evaluate the unchanged Cartesian BSSN RHS on reconstructed support."""
 
+    def mean(_):
+        K = vars.trace_K[AXISYMMETRIC_GHOST_CELLS:]
+        W = vars.conformal_factor[AXISYMMETRIC_GHOST_CELLS:]
+        metric = vars.conformal_metric[:, :, AXISYMMETRIC_GHOST_CELLS:]
+        # Annular areas times the length represented by each z sample.
+        edge = jnp.arange(K.shape[0] + 1, dtype=K.dtype) * params.dx
+        nz = K.shape[-1]
+        z = jnp.arange(nz)
+        closed = (params.zl_bc != 0) | (params.zr_bc != 0)
+        dz = params.dx * jnp.where(closed & ((z == 0) | (z == nz - 1)), 0.5, 1.0)
+        weights = jnp.diff(edge**2)[:, None, None] * dz
+        integral_K, volume = curvature_volume_integrals(K, W, metric, weights)
+        return integral_K / volume
+
+    mean_K = jax.lax.cond(params.gauge == 2, mean, lambda _: jnp.zeros((), vars.trace_K.dtype), None)
     support_vars = reconstruct_axisymmetric_support(vars, params)
-    support_rhs = compute_bssn_rhs(support_vars, params)
+    support_rhs = compute_bssn_rhs(support_vars, params, mean_K=mean_K)
     return project_axisymmetric_rhs(support_rhs)
 
 

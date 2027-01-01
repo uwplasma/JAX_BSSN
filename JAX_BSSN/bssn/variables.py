@@ -25,7 +25,7 @@ class BSSNParameters(NamedTuple):
     dx: float = 0.1           # Uniform physical Cartesian spacing
     dt: float = 0.001         # Time step
     zero_shift: int = 0       # If 1, hold the shift fixed during RK stages
-    gauge: int = 0            # 0 = harmonic slicing, 1 = 1+log slicing
+    gauge: int = 0            # 0 = harmonic, 1 = 1+log, 2 = cosmological 1+log
     xl_bc: int = 0            # x-left boundary code: 0 periodic, 1 Sommerfeld
     xr_bc: int = 0            # x-right boundary code: 0 periodic, 1 Sommerfeld
     yl_bc: int = 0            # y-left boundary code: 0 periodic, 1 Sommerfeld
@@ -57,3 +57,10 @@ def get_boundary_codes(
         return params.yl_bc, params.yr_bc
     else:
         return params.zl_bc, params.zr_bc
+
+
+def periodic_axes(params):
+    """Periodicity of the full Cartesian domain in each coordinate direction."""
+    return tuple((left == 0) & (right == 0) for left, right in (
+        (params.xl_bc, params.xr_bc), (params.yl_bc, params.yr_bc), (params.zl_bc, params.zr_bc),
+    ))
